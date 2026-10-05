@@ -173,6 +173,93 @@ export async function getActiveChargingSession(vin: string): Promise<SaicChargin
   return repo.getActiveSession(vin);
 }
 
+/** Editable fields that a user may update on a session */
+const ALLOWED_FIELDS = new Set([
+  'start_soc_pct', 'end_soc_pct',
+  'start_battery_kwh', 'end_battery_kwh',
+  'energy_added_kwh',
+  'start_odometer_km', 'end_odometer_km',
+  'distance_since_last_charge_km',
+  'energy_used_since_last_charge_kwh',
+  'efficiency_kwh_per_100km',
+]);
+
+/**
+ * Update a charging session's fields and optionally recalculate derived values.
+ * When recalculate=true the efficiency is recomputed from the (possibly updated)
+ * start/end values and the previous completed session.
+ */
+export async function updateChargingSession(
+  id: number,
+  vin: string,
+  fields: Record<string, number | null>,
+  recalculate: boolean
+): Promise<SaicChargingSession | null> {
+  const db = await getDatabase();
+  const repo = new SaicRepository(db);
+
+  const session = repo.getChargingSessionById(id);
+  if (!session || session.vin !== vin) return null;
+
+  // Filter to only allowed fields
+  const sanitized: Record<string, number | null> = {};
+  for (const [k, v] of Object.entries(fields)) {
+    if (ALLOWED_FIELDS.has(k)) {
+      sanitized[k] = v;
+    }
+  }
+
+  // Apply the raw field updates first
+  if (Object.keys(sanitized).length > 0) {
+    repo.updateChargingSession(id, sanitized);
+  }
+
+  if (recalculate) {
+    // Re-read the session after the raw update
+    const updated = repo.getChargingSessionById(id)!;
+
+    // Recalculate energy_added from SOC-derived kWh
+    const startKwh = updated.start_battery_kwh ?? socToKwh(updated.start_soc_pct);
+    const endKwh = updated.end_battery_kwh ?? (updated.end_soc_pct != null ? socToKwh(updated.end_soc_pct) : null);
+
+    let energyAdded: number | null = null;
+    if (endKwh != null) {
+      energyAdded = +(endKwh - startKwh).toFixed(3);
+    }
+
+    // Recalculate distance and efficiency using previous session
+    let distance: number | null = null;
+    let energyUsed: number | null = null;
+    let efficiency: number | null = null;
+
+    const prev = repo.getPreviousCompletedSession(vin, id);
+    if (prev?.end_odometer_km != null && prev?.end_battery_kwh != null) {
+      distance = +(updated.start_odometer_km - prev.end_odometer_km).toFixed(1);
+      energyUsed = +(prev.end_battery_kwh - updated.start_battery_kwh).toFixed(3);
+
+      if (distance > 0 && energyUsed > 0) {
+        efficiency = +((energyUsed / distance) * 100).toFixed(1);
+      }
+    }
+
+    repo.updateChargingSession(id, {
+      start_battery_kwh: startKwh,
+      end_battery_kwh: endKwh,
+      energy_added_kwh: energyAdded,
+      distance_since_last_charge_km: distance,
+      energy_used_since_last_charge_kwh: energyUsed,
+      efficiency_kwh_per_100km: efficiency,
+    });
+
+    logger.info(
+      `Charging session ${id} recalculated for VIN ${vin.slice(0, 6)}... | ` +
+      `Energy added: ${energyAdded} kWh | Distance: ${distance} km | Efficiency: ${efficiency ?? 'N/A'} kWh/100km`
+    );
+  }
+
+  return repo.getChargingSessionById(id);
+}
+
 /** Delete a charging session by ID */
 export async function deleteChargingSession(id: number): Promise<boolean> {
   const db = await getDatabase();

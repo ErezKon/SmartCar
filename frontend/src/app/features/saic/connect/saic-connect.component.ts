@@ -37,6 +37,8 @@ export class SaicConnectComponent implements OnInit, OnDestroy {
   loadingStatus = true;
   accountStatus: SaicAccountStatus | null = null;
   error: string | null = null;
+  envCredentials: { hasCredentials: boolean; username?: string; region?: string } | null = null;
+  autoConnecting = false;
   private subs: Subscription[] = [];
 
   regions = [
@@ -70,10 +72,50 @@ export class SaicConnectComponent implements OnInit, OnDestroy {
         next: status => {
           this.accountStatus = status;
           this.loadingStatus = false;
+
+          // If not connected, check for .env credentials and auto-connect
+          if (!status.connected) {
+            this.checkEnvCredentials();
+          }
         },
         error: () => {
           this.accountStatus = { connected: false };
           this.loadingStatus = false;
+          this.checkEnvCredentials();
+        }
+      })
+    );
+  }
+
+  private checkEnvCredentials(): void {
+    this.subs.push(
+      this.saicApi.getEnvCredentials().subscribe({
+        next: env => {
+          this.envCredentials = env;
+          if (env.hasCredentials && !this.accountStatus?.connected) {
+            this.autoConnectWithEnv();
+          }
+        },
+        error: () => {
+          this.envCredentials = null;
+        }
+      })
+    );
+  }
+
+  autoConnectWithEnv(): void {
+    this.autoConnecting = true;
+    this.error = null;
+    this.subs.push(
+      this.saicApi.connectWithEnvCredentials().subscribe({
+        next: res => {
+          this.autoConnecting = false;
+          this.snackBar.open(`Auto-connected as ${res.username} in ${res.region}`, 'OK', { duration: 4000 });
+          this.loadAccountStatus();
+        },
+        error: err => {
+          this.autoConnecting = false;
+          this.error = err.error?.message || 'Auto-connect failed. Please enter credentials manually.';
         }
       })
     );

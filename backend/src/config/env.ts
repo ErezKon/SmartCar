@@ -18,6 +18,8 @@ interface EnvConfig {
   SAIC_POLLING_ENABLED: boolean;
   SAIC_POLL_INTERVAL_MS: number;
   SAIC_LOG_REQUESTS: boolean;
+  SAIC_USERNAME: string;
+  SAIC_PASSWORD: string;
 }
 
 function getEnvVar(key: string, required = true): string {
@@ -43,4 +45,6 @@ export const env: EnvConfig = {
   SAIC_POLLING_ENABLED: getEnvVar('SAIC_POLLING_ENABLED', false).toLowerCase() === 'true',
   SAIC_POLL_INTERVAL_MS: parseInt(getEnvVar('SAIC_POLL_INTERVAL_MS', false) || '30000', 10),
   SAIC_LOG_REQUESTS: getEnvVar('SAIC_LOG_REQUESTS', false).toLowerCase() === 'true',
+  SAIC_USERNAME: getEnvVar('SAIC_USERNAME', false),
+  SAIC_PASSWORD: getEnvVar('SAIC_PASSWORD', false),
 };
