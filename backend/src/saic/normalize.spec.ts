@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { normalizeVehicleStatus, normalizeChargingData } from './normalize';
+import { normalizeVehicleStatus, normalizeChargingData, resolveRawMileage } from './normalize';
 import type { VehicleStatusResp, ChrgMgmtDataResp } from './types';
 
 describe('SAIC Normalize', () => {
@@ -60,6 +60,39 @@ describe('SAIC Normalize', () => {
       expect(odometer).toBeDefined();
       expect(odometer!.value).toBe(1234.5);
       expect(odometer!.unit).toBe('km');
+    });
+
+    it('should skip saturated uint16 mileage (65535) when no fallback', () => {
+      const saturated: VehicleStatusResp = {
+        ...sampleStatus,
+        basicVehicleStatus: { ...sampleStatus.basicVehicleStatus, mileage: 65535 },
+      };
+      const signals = normalizeVehicleStatus(saturated);
+      expect(signals.find(s => s.code === 'odometer-traveleddistance')).toBeUndefined();
+    });
+
+    it('should fall back to rvsChargeStatus.mileage when basicVehicleStatus.mileage is saturated', () => {
+      const saturated: VehicleStatusResp = {
+        ...sampleStatus,
+        basicVehicleStatus: { ...sampleStatus.basicVehicleStatus, mileage: 65535 },
+      };
+      const charging: ChrgMgmtDataResp = {
+        chrgMgmtData: {} as any,
+        rvsChargeStatus: { mileage: 68740 },
+      };
+      const signals = normalizeVehicleStatus(saturated, undefined, charging);
+      const odometer = signals.find(s => s.code === 'odometer-traveleddistance');
+      expect(odometer).toBeDefined();
+      expect(odometer!.value).toBe(6874);
+    });
+
+    it('should skip negative sentinel mileage', () => {
+      const sentinel: VehicleStatusResp = {
+        ...sampleStatus,
+        basicVehicleStatus: { ...sampleStatus.basicVehicleStatus, mileage: -128 },
+      };
+      const signals = normalizeVehicleStatus(sentinel);
+      expect(signals.find(s => s.code === 'odometer-traveleddistance')).toBeUndefined();
     });
 
     it('should map electric range correctly', () => {
@@ -456,4 +489,37 @@ describe('SAIC Normalize', () => {
       expect(signals.find(s => s.code === 'saic-energy-today')).toBeUndefined();
     });
   });
-});
+
+  describe('resolveRawMileage', () => {
+    it('should return basicVehicleStatus mileage when valid', () => {
+      expect(resolveRawMileage(12345, undefined)).toBe(12345);
+    });
+
+    it('should return basicVehicleStatus mileage when valid even if fallback exists', () => {
+      expect(resolveRawMileage(12345, 68740)).toBe(12345);
+    });
+
+    it('should fall back to charging mileage when basic is saturated (65535)', () => {
+      expect(resolveRawMileage(65535, 68740)).toBe(68740);
+    });
+
+    it('should fall back to charging mileage when basic is negative sentinel', () => {
+      expect(resolveRawMileage(-128, 68740)).toBe(68740);
+    });
+
+    it('should fall back to charging mileage when basic is zero', () => {
+      expect(resolveRawMileage(0, 68740)).toBe(68740);
+    });
+
+    it('should return undefined when both are unavailable', () => {
+      expect(resolveRawMileage(undefined, undefined)).toBeUndefined();
+    });
+
+    it('should return undefined when basic is saturated and fallback is missing', () => {
+      expect(resolveRawMileage(65535, undefined)).toBeUndefined();
+    });
+
+    it('should return undefined when basic is saturated and fallback is zero', () => {
+      expect(resolveRawMileage(65535, 0)).toBeUndefined();
+    });
+  });});

@@ -2,6 +2,7 @@ import { getDatabase } from '../db/database';
 import { SaicRepository } from '../db/repositories/saic.repository';
 import type { SaicChargingSession, SaicChargingStats } from '../db/repositories/saic.repository';
 import { getVehicleStatus, getChargingData } from './vehicles';
+import { resolveRawMileage } from './normalize';
 import { logger } from '../utils/logger';
 
 /** MG4 X Range usable battery capacity */
@@ -50,12 +51,16 @@ export async function startChargingSession(vin: string): Promise<SaicChargingSes
   const socPct = +(socRaw * 0.1).toFixed(1);
   const batteryKwh = socToKwh(socPct);
 
-  // Extract odometer from vehicle status (raw * 0.1 = km)
-  const mileageRaw = statusData?.basicVehicleStatus?.mileage;
-  if (mileageRaw === undefined || mileageRaw === null) {
+  // Extract odometer — basicVehicleStatus.mileage is uint16 and saturates at
+  // 65535 (6553.5 km).  Fall back to rvsChargeStatus.mileage which is wider.
+  const rawMileage = resolveRawMileage(
+    statusData?.basicVehicleStatus?.mileage,
+    chargingData?.rvsChargeStatus?.mileage,
+  );
+  if (rawMileage === undefined) {
     throw new Error('Could not read odometer from vehicle. Is the car awake?');
   }
-  const odometerKm = +(mileageRaw * 0.1).toFixed(1);
+  const odometerKm = +(rawMileage * 0.1).toFixed(1);
 
   const session = repo.createChargingSession(vin, socPct, batteryKwh, odometerKm);
   logger.info(`Charging session started for VIN ${vin.slice(0, 6)}... | SOC: ${socPct}% | Odometer: ${odometerKm} km`);
@@ -99,12 +104,15 @@ export async function stopChargingSession(vin: string): Promise<SaicChargingSess
   const endSocPct = +(socRaw * 0.1).toFixed(1);
   const endBatteryKwh = socToKwh(endSocPct);
 
-  // Extract end odometer
-  const mileageRaw = statusData?.basicVehicleStatus?.mileage;
-  if (mileageRaw === undefined || mileageRaw === null) {
+  // Extract end odometer — same uint16 saturation fallback as start
+  const rawMileage = resolveRawMileage(
+    statusData?.basicVehicleStatus?.mileage,
+    chargingData?.rvsChargeStatus?.mileage,
+  );
+  if (rawMileage === undefined) {
     throw new Error('Could not read odometer from vehicle. Is the car awake?');
   }
-  const endOdometerKm = +(mileageRaw * 0.1).toFixed(1);
+  const endOdometerKm = +(rawMileage * 0.1).toFixed(1);
 
   // Calculate energy added during this session
   const energyAddedKwh = +(endBatteryKwh - active.start_battery_kwh).toFixed(3);

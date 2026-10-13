@@ -10,6 +10,27 @@ function isValidRange(km: number): boolean {
   return km >= 0 && km <= 9999;
 }
 
+/** basicVehicleStatus.mileage is uint16; once odometer exceeds 6553.5 km it saturates here. */
+const MILEAGE_UINT16_SATURATION = 65535;
+
+/**
+ * Return a valid raw mileage value, preferring basicVehicleStatus.mileage but
+ * falling back to rvsChargeStatus.mileage when the former is saturated (65535)
+ * or a sentinel (≤ 0).  Returns undefined when no valid source is available.
+ */
+export function resolveRawMileage(
+  basicMileage: number | undefined,
+  chargingMileage: number | undefined,
+): number | undefined {
+  if (basicMileage !== undefined && basicMileage > 0 && basicMileage < MILEAGE_UINT16_SATURATION) {
+    return basicMileage;
+  }
+  if (chargingMileage !== undefined && chargingMileage > 0) {
+    return chargingMileage;
+  }
+  return undefined;
+}
+
 /**
  * Normalized signal compatible with the app's signal-code vocabulary.
  * Uses the same codes as Smartcar where a genuine equivalent exists;
@@ -41,7 +62,8 @@ export interface NormalizedSignal {
  */
 export function normalizeVehicleStatus(
   data: VehicleStatusResp,
-  recordedAt?: string
+  recordedAt?: string,
+  chargingData?: ChrgMgmtDataResp | null,
 ): NormalizedSignal[] {
   const signals: NormalizedSignal[] = [];
   const ts = recordedAt || new Date().toISOString();
@@ -50,14 +72,23 @@ export function normalizeVehicleStatus(
   if (!status) return signals;
 
   // Odometer (raw * 0.1 = km)
-  if (status.mileage !== undefined) {
-    signals.push({
-      code: 'odometer-traveleddistance',
-      value: +(status.mileage * 0.1).toFixed(1),
-      unit: 'km',
-      dataAge: ts,
-      source: 'saic',
-    });
+  // basicVehicleStatus.mileage is uint16 and saturates at 65535 (6553.5 km).
+  // Fall back to rvsChargeStatus.mileage which uses a wider integer.
+  const rawMileage = resolveRawMileage(
+    status.mileage,
+    chargingData?.rvsChargeStatus?.mileage,
+  );
+  if (rawMileage !== undefined) {
+    const odometerKm = +(rawMileage * 0.1).toFixed(1);
+    if (isValidRange(odometerKm)) {
+      signals.push({
+        code: 'odometer-traveleddistance',
+        value: odometerKm,
+        unit: 'km',
+        dataAge: ts,
+        source: 'saic',
+      });
+    }
   }
 
   // Electric range (raw * 0.1 = km)

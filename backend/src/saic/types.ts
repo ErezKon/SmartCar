@@ -111,6 +111,7 @@ export interface ChrgMgmtData {
 
 export interface RvsChargeStatus {
   // Phase 1: telemetry fields (correct API field names per rvsChargeStatus sub-object)
+  mileage?: number;
   mileageOfDay?: number;
   mileageSinceLastCharge?: number;
   realtimePower?: number;

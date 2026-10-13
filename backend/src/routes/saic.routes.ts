@@ -5,6 +5,7 @@ import { isPollingEnabled, getPollingIntervalMs } from '../saic/scheduler';
 import { encryptCredential } from '../saic/credentials';
 import { login, clearSaicToken } from '../saic/auth';
 import { listVehicles, getVehicleStatus, getChargingData, getMessages } from '../saic/vehicles';
+
 import {
   findVehicle, lock, unlock, startClimate, stopClimate,
   setHeatedSeats, setRearWindowHeat,
@@ -278,7 +279,7 @@ saicRouter.get('/vehicles/:vin/signals', conditionalRefreshLimiter, async (req: 
     ]);
 
     const signals = [
-      ...(statusData ? normalizeVehicleStatus(statusData) : []),
+      ...(statusData ? normalizeVehicleStatus(statusData, undefined, chargingData) : []),
       ...(chargingData ? normalizeChargingData(chargingData) : []),
     ];
 
@@ -370,6 +371,8 @@ saicRouter.get('/messages/unreadCount', async (_req: Request, res: Response) => 
 saicRouter.post('/vehicles/:vin/charging-sessions/start', refreshLimiter, async (req: Request, res: Response) => {
   try {
     const vin = req.params.vin as string;
+    // Wake the car before logging — startChargingSession does its own live fetch
+    await getVehicleStatus(vin, true);
     const session = await startChargingSession(vin);
     res.status(201).json({ data: session });
   } catch (error) {

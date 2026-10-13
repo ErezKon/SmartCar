@@ -84,6 +84,35 @@
       (logChargeStop)="logChargeStop()">
     </app-battery-charging-widget>
 
+    <app-climate-widget
+      [isClimateOn]="isClimateOn"
+      [externalTemp]="externalTemp"
+      [internalTemp]="internalTemp"
+      [climateMode]="climateMode"
+      [climateTemp]="climateTemp"
+      [climateFanSpeed]="climateFanSpeed"
+      [climateStartStatus]="climateStartStatus"
+      [climateStopStatus]="climateStopStatus"
+      (climateModeChange)="climateMode = $event"
+      (climateTempChange)="climateTemp = $event"
+      (climateFanSpeedChange)="climateFanSpeed = $event"
+      (startClimate)="startClimate()"
+      (stopClimate)="stopClimate()">
+    </app-climate-widget>
+
+    <app-charge-settings-widget
+      [chargeLimit]="chargeLimit"
+      [chargeCurrent]="chargeCurrent"
+      [chargeCurrentStatus]="chargeCurrentStatus"
+      [cableLockStatus]="cableLockStatus"
+      [currentChargeLimits]="getSignal('charge-chargelimits')"
+      (chargeLimitChange)="chargeLimit = $event"
+      (chargeCurrentChange)="chargeCurrent = $event"
+      (applyChargeLimit)="applyChargeLimit()"
+      (applyChargeCurrent)="applyChargeCurrent()"
+      (setCableLock)="setCableLock($event)">
+    </app-charge-settings-widget>
+
     <app-security-widget
       [isLocked]="isLocked"
       [lockStatus]="lockStatus"
@@ -102,22 +131,6 @@
       (controlWindows)="controlWindows()"
       (controlSunroof)="controlSunroof()">
     </app-windows-sunroof-widget>
-
-    <app-climate-widget
-      [isClimateOn]="isClimateOn"
-      [externalTemp]="externalTemp"
-      [internalTemp]="internalTemp"
-      [climateMode]="climateMode"
-      [climateTemp]="climateTemp"
-      [climateFanSpeed]="climateFanSpeed"
-      [climateStartStatus]="climateStartStatus"
-      [climateStopStatus]="climateStopStatus"
-      (climateModeChange)="climateMode = $event"
-      (climateTempChange)="climateTemp = $event"
-      (climateFanSpeedChange)="climateFanSpeed = $event"
-      (startClimate)="startClimate()"
-      (stopClimate)="stopClimate()">
-    </app-climate-widget>
 
     <app-climate-extras-widget
       [heatedSteeringStatus]="heatedSteeringStatus"
@@ -149,19 +162,6 @@
       [energySinceCharge]="energySinceCharge"
       [lightsStatus]="lightsStatus">
     </app-driving-stats-widget>
-
-    <app-charge-settings-widget
-      [chargeLimit]="chargeLimit"
-      [chargeCurrent]="chargeCurrent"
-      [chargeCurrentStatus]="chargeCurrentStatus"
-      [cableLockStatus]="cableLockStatus"
-      [currentChargeLimits]="getSignal('charge-chargelimits')"
-      (chargeLimitChange)="chargeLimit = $event"
-      (chargeCurrentChange)="chargeCurrent = $event"
-      (applyChargeLimit)="applyChargeLimit()"
-      (applyChargeCurrent)="applyChargeCurrent()"
-      (setCableLock)="setCableLock($event)">
-    </app-charge-settings-widget>
 
     <app-charging-schedule-widget
       [chargingScheduleStart]="chargingScheduleStart"
