@@ -429,6 +429,71 @@ export class SaicRepository {
     return null;
   }
 
+  updateChargingSession(
+    id: number,
+    fields: Partial<{
+      start_soc_pct: number;
+      end_soc_pct: number | null;
+      start_battery_kwh: number;
+      end_battery_kwh: number | null;
+      energy_added_kwh: number | null;
+      start_odometer_km: number;
+      end_odometer_km: number | null;
+      distance_since_last_charge_km: number | null;
+      energy_used_since_last_charge_kwh: number | null;
+      efficiency_kwh_per_100km: number | null;
+    }>
+  ): boolean {
+    const setClauses: string[] = [];
+    const values: (number | null)[] = [];
+
+    for (const [key, val] of Object.entries(fields)) {
+      setClauses.push(`${key} = ?`);
+      values.push(val as number | null);
+    }
+
+    if (setClauses.length === 0) return false;
+
+    values.push(id);
+    this.db.run(
+      `UPDATE saic_charging_sessions SET ${setClauses.join(', ')} WHERE id = ?`,
+      values
+    );
+    saveDatabase();
+    return this.db.getRowsModified() > 0;
+  }
+
+  getChargingSessionById(id: number): SaicChargingSession | null {
+    const stmt = this.db.prepare('SELECT * FROM saic_charging_sessions WHERE id = ?');
+    stmt.bind([id]);
+    if (stmt.step()) {
+      const row = stmt.getAsObject() as unknown as SaicChargingSession;
+      stmt.free();
+      return row;
+    }
+    stmt.free();
+    return null;
+  }
+
+  /** Get the completed session just before the given session (by start_time) for a VIN */
+  getPreviousCompletedSession(vin: string, beforeSessionId: number): SaicChargingSession | null {
+    const current = this.getChargingSessionById(beforeSessionId);
+    if (!current) return null;
+    const stmt = this.db.prepare(
+      `SELECT * FROM saic_charging_sessions
+       WHERE vin = ? AND status = 'completed' AND start_time < ? AND id != ?
+       ORDER BY start_time DESC LIMIT 1`
+    );
+    stmt.bind([vin, current.start_time, beforeSessionId]);
+    if (stmt.step()) {
+      const row = stmt.getAsObject() as unknown as SaicChargingSession;
+      stmt.free();
+      return row;
+    }
+    stmt.free();
+    return null;
+  }
+
   deleteChargingSession(id: number): boolean {
     this.db.run('DELETE FROM saic_charging_sessions WHERE id = ?', [id]);
     saveDatabase();

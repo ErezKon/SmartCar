@@ -91,8 +91,23 @@
     </mat-card-actions>
   </mat-card>
 
+  <!-- Auto-connecting State -->
+  <mat-card *ngIf="!loadingStatus && !accountStatus?.connected && autoConnecting" class="connect-card">
+    <mat-card-header>
+      <mat-icon mat-card-avatar class="blue-avatar">sync</mat-icon>
+      <mat-card-title>Auto-Connecting</mat-card-title>
+      <mat-card-subtitle>Using credentials from server configuration...</mat-card-subtitle>
+    </mat-card-header>
+    <mat-card-content>
+      <div class="auto-connect-progress">
+        <mat-spinner diameter="32"></mat-spinner>
+        <p>Connecting as <strong>{{ envCredentials?.username }}</strong> in region <strong>{{ envCredentials?.region?.toUpperCase() }}</strong>...</p>
+      </div>
+    </mat-card-content>
+  </mat-card>
+
   <!-- Connect Form -->
-  <mat-card *ngIf="!loadingStatus && !accountStatus?.connected" class="connect-card">
+  <mat-card *ngIf="!loadingStatus && !accountStatus?.connected && !autoConnecting" class="connect-card">
     <mat-card-header>
       <mat-icon mat-card-avatar class="blue-avatar">login</mat-icon>
       <mat-card-title>Connect SAIC Account</mat-card-title>
@@ -135,6 +150,11 @@
         <mat-spinner *ngIf="connecting" diameter="18" class="inline-spinner"></mat-spinner>
         <mat-icon *ngIf="!connecting">login</mat-icon>
         Connect
+      </button>
+      <button mat-raised-button *ngIf="envCredentials?.hasCredentials"
+              (click)="autoConnectWithEnv()" [disabled]="autoConnecting">
+        <mat-icon>vpn_key</mat-icon>
+        Use Server Credentials
       </button>
     </mat-card-actions>
   </mat-card>

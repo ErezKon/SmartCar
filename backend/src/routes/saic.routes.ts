@@ -23,11 +23,13 @@ import { normalizeVehicleStatus, normalizeChargingData } from '../saic/normalize
 import {
   startChargingSession, stopChargingSession,
   getChargingSessions, getChargingStats, getActiveChargingSession, deleteChargingSession,
+  updateChargingSession,
 } from '../saic/charging-sessions';
 import { getDatabase } from '../db/database';
 import { SaicRepository } from '../db/repositories/saic.repository';
 import { logger } from '../utils/logger';
 import { redactSensitive } from '../utils/helpers';
+import { env } from '../config/env';
 
 export const saicRouter = Router();
 
@@ -181,6 +183,65 @@ saicRouter.delete('/account', async (_req: Request, res: Response) => {
     const err = error as Error;
     logger.error(`SAIC account delete error: ${err.message}`);
     res.status(500).json({ error: 'Failed to delete account', message: safeErrorMessage(err) });
+  }
+});
+
+// GET /api/saic/account/env-credentials - Check if .env has pre-configured credentials
+saicRouter.get('/account/env-credentials', (_req: Request, res: Response) => {
+  const hasCredentials = !!(env.SAIC_USERNAME && env.SAIC_PASSWORD);
+  res.json({
+    hasCredentials,
+    ...(hasCredentials ? { username: env.SAIC_USERNAME, region: env.SAIC_REGION } : {}),
+  });
+});
+
+// POST /api/saic/account/env-connect - Auto-connect using .env credentials
+saicRouter.post('/account/env-connect', loginLimiter, async (req: Request, res: Response) => {
+  try {
+    if (!env.SAIC_USERNAME || !env.SAIC_PASSWORD) {
+      res.status(400).json({ error: 'No SAIC credentials configured in .env' });
+      return;
+    }
+
+    const username = env.SAIC_USERNAME;
+    const password = env.SAIC_PASSWORD;
+    const region = env.SAIC_REGION;
+
+    const regionConfig = SAIC_REGIONS[region];
+    if (!regionConfig) {
+      res.status(400).json({
+        error: `Invalid region "${region}" in .env. Valid regions: ${Object.keys(SAIC_REGIONS).join(', ')}`,
+      });
+      return;
+    }
+
+    logger.info(`SAIC: Auto-connecting with .env credentials for ${username.slice(0, 3)}*** in region ${region}...`);
+    const loginData = await login(username, password, regionConfig);
+
+    const passwordEnc = encryptCredential(password);
+    const db = await getDatabase();
+    const repo = new SaicRepository(db);
+    const accountId = repo.saveAccount(username, passwordEnc, region);
+
+    const expiresAt = Math.floor(Date.now() / 1000) + loginData.expires_in;
+    repo.saveToken(accountId, loginData.access_token, loginData.refresh_token || null, expiresAt);
+
+    clearSaicToken();
+
+    res.json({
+      status: 'connected',
+      username,
+      region,
+      userId: loginData.user_id,
+      expiresIn: loginData.expires_in,
+    });
+  } catch (error) {
+    const err = error as Error;
+    logger.error(`SAIC env auto-connect error: ${err.message}`);
+    res.status(err.name === 'SaicAuthError' ? 401 : 500).json({
+      error: 'Failed to auto-connect with .env credentials',
+      message: safeErrorMessage(err),
+    });
   }
 });
 
@@ -452,6 +513,40 @@ saicRouter.delete('/vehicles/:vin/charging-sessions/:id', async (req: Request, r
     const err = error as Error;
     logger.error(`SAIC charging session delete error: ${err.message}`);
     res.status(500).json({ error: 'Failed to delete charging session', message: safeErrorMessage(err) });
+  }
+});
+
+// PUT /api/saic/vehicles/:vin/charging-sessions/:id - Update a session (with optional recalculation)
+saicRouter.put('/vehicles/:vin/charging-sessions/:id', async (req: Request, res: Response) => {
+  try {
+    const vin = req.params.vin as string;
+    const id = parseInt(req.params.id as string, 10);
+    if (isNaN(id)) {
+      res.status(400).json({ error: 'Invalid session ID' });
+      return;
+    }
+
+    const { fields, recalculate = false } = req.body as {
+      fields: Record<string, number | null>;
+      recalculate?: boolean;
+    };
+
+    if (!fields || typeof fields !== 'object') {
+      res.status(400).json({ error: 'fields object is required' });
+      return;
+    }
+
+    const updated = await updateChargingSession(id, vin, fields, recalculate);
+    if (!updated) {
+      res.status(404).json({ error: 'Session not found' });
+      return;
+    }
+
+    res.json({ data: updated });
+  } catch (error) {
+    const err = error as Error;
+    logger.error(`SAIC charging session update error: ${err.message}`);
+    res.status(500).json({ error: 'Failed to update charging session', message: safeErrorMessage(err) });
   }
 });
 

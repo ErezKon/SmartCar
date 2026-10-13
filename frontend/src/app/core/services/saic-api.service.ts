@@ -111,4 +111,26 @@ export class SaicApiService {
   deleteChargingSession(vin: string, id: number): Observable<{ status: string }> {
     return this.http.delete<{ status: string }>(`/api/saic/vehicles/${vin}/charging-sessions/${id}`);
   }
+
+  updateChargingSession(
+    vin: string,
+    id: number,
+    fields: Record<string, number | null>,
+    recalculate: boolean
+  ): Observable<{ data: SaicChargingSession }> {
+    return this.http.put<{ data: SaicChargingSession }>(
+      `/api/saic/vehicles/${vin}/charging-sessions/${id}`,
+      { fields, recalculate }
+    );
+  }
+
+  /** Check if the backend has pre-configured SAIC credentials in .env */
+  getEnvCredentials(): Observable<{ hasCredentials: boolean; username?: string; region?: string }> {
+    return this.http.get<{ hasCredentials: boolean; username?: string; region?: string }>('/api/saic/account/env-credentials');
+  }
+
+  /** Auto-connect using server-side .env credentials */
+  connectWithEnvCredentials(): Observable<SaicConnectResponse> {
+    return this.http.post<SaicConnectResponse>('/api/saic/account/env-connect', {});
+  }
 }

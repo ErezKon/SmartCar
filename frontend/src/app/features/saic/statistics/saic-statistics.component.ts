@@ -11,10 +11,13 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatSelectModule } from '@angular/material/select';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatDividerModule } from '@angular/material/divider';
+import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { RouterModule } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { SaicApiService } from '../../../core/services/saic-api.service';
 import { SaicVinInfo, SaicChargingSession, SaicChargingStats } from '../../../core/models/saic.models';
+import { EditSessionDialogComponent, EditSessionDialogResult } from './edit-session-dialog.component';
+import { RecalculateConfirmDialogComponent } from './recalculate-confirm-dialog.component';
 
 @Component({
   selector: 'app-saic-statistics',
@@ -23,7 +26,7 @@ import { SaicVinInfo, SaicChargingSession, SaicChargingStats } from '../../../co
     CommonModule, FormsModule, RouterModule,
     MatCardModule, MatIconModule, MatButtonModule, MatProgressSpinnerModule,
     MatSnackBarModule, MatTableModule, MatTooltipModule, MatSelectModule,
-    MatFormFieldModule, MatDividerModule,
+    MatFormFieldModule, MatDividerModule, MatDialogModule,
   ],
   templateUrl: './saic-statistics.component.html',
   styleUrl: './saic-statistics.component.scss'
@@ -44,7 +47,8 @@ export class SaicStatisticsComponent implements OnInit, OnDestroy {
 
   constructor(
     private saicApi: SaicApiService,
-    private snackBar: MatSnackBar
+    private snackBar: MatSnackBar,
+    private dialog: MatDialog
   ) {}
 
   ngOnInit(): void {
@@ -124,6 +128,53 @@ export class SaicStatisticsComponent implements OnInit, OnDestroy {
         }
       })
     );
+  }
+
+  editSession(session: SaicChargingSession): void {
+    if (!this.selectedVin) return;
+
+    const editRef = this.dialog.open(EditSessionDialogComponent, {
+      data: { session },
+      width: '600px',
+    });
+
+    editRef.afterClosed().subscribe((result: EditSessionDialogResult | undefined) => {
+      if (!result || Object.keys(result.fields).length === 0) return;
+
+      // Ask if recalculation is needed
+      const confirmRef = this.dialog.open(RecalculateConfirmDialogComponent, {
+        width: '480px',
+      });
+
+      confirmRef.afterClosed().subscribe((recalculate: boolean | undefined) => {
+        if (recalculate === undefined) return; // dialog dismissed
+
+        this.subs.push(
+          this.saicApi.updateChargingSession(
+            this.selectedVin!, session.id, result.fields, !!recalculate
+          ).subscribe({
+            next: res => {
+              // Update the session in the local array
+              const idx = this.sessions.findIndex(s => s.id === session.id);
+              if (idx >= 0) this.sessions[idx] = res.data;
+              this.sessions = [...this.sessions]; // trigger change detection
+              this.snackBar.open(
+                recalculate ? 'Session updated and recalculated' : 'Session updated',
+                'OK', { duration: 3000 }
+              );
+              // Reload stats since they may have changed
+              this.loadData();
+            },
+            error: err => {
+              this.snackBar.open(
+                err.error?.message || 'Failed to update session',
+                'OK', { duration: 4000 }
+              );
+            }
+          })
+        );
+      });
+    });
   }
 
   formatDate(dateStr: string): string {
