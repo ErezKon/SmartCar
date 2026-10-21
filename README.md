@@ -88,6 +88,10 @@ For SAIC/MG iSmart integration (optional):
 SAIC_CREDENTIALS_KEY=<generate-a-random-hex-key>
 SAIC_REGION=il
 
+# Auto-login (optional): when both are set, the SAIC login screen is skipped
+SAIC_USERNAME=your-mg-ismart-email
+SAIC_PASSWORD=your-mg-ismart-password
+
 # Data refresh mode (default: false — manual refresh only)
 SAIC_POLLING_ENABLED=false
 # Poll interval in ms (default: 30000). Only used when polling is enabled.
