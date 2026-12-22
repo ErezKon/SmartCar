@@ -4,7 +4,7 @@ import { SAIC_REGIONS } from '../saic/config';
 import { isPollingEnabled, getPollingIntervalMs } from '../saic/scheduler';
 import { encryptCredential } from '../saic/credentials';
 import { login, clearSaicToken } from '../saic/auth';
-import { listVehicles, getVehicleStatus, getChargingData, getMessages } from '../saic/vehicles';
+import { listVehicles, getVehicleStatus, getChargingData, getCachedChargingData, getMessages } from '../saic/vehicles';
 
 import {
   findVehicle, lock, unlock, startClimate, stopClimate,
@@ -328,7 +328,7 @@ saicRouter.get('/vehicles/:vin/signals', conditionalRefreshLimiter, async (req: 
     const vin = req.params.vin as string;
     const refresh = req.query.refresh === 'true';
 
-    const [statusData, chargingData] = await Promise.all([
+    const [statusData, freshChargingData] = await Promise.all([
       getVehicleStatus(vin, refresh).catch((err: Error) => {
         logger.warn(`Failed to get vehicle status for signals: ${err.message}`);
         return null;
@@ -338,6 +338,11 @@ saicRouter.get('/vehicles/:vin/signals', conditionalRefreshLimiter, async (req: 
         return null;
       }),
     ]);
+
+    // The car often rejects the charging request while still answering the status
+    // one. SOC, and the odometer above 6553.5 km, exist only in charging data, so
+    // fall back to the last known values instead of dropping them.
+    const chargingData = freshChargingData ?? await getCachedChargingData(vin);
 
     const signals = [
       ...(statusData ? normalizeVehicleStatus(statusData, undefined, chargingData) : []),
@@ -354,6 +359,7 @@ saicRouter.get('/vehicles/:vin/signals', conditionalRefreshLimiter, async (req: 
       data: Array.from(signalMap.values()),
       count: signalMap.size,
       cached: !refresh,
+      chargingDataStale: refresh && !freshChargingData && !!chargingData,
     });
   } catch (error) {
     const err = error as Error;

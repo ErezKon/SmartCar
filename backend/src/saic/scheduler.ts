@@ -31,8 +31,8 @@ async function pollAllVehicles(): Promise<void> {
     for (const vehicle of vehicles) {
       try {
         logger.debug(`SAIC scheduler: polling VIN ${vehicle.vin.slice(0, 6)}...`);
-        await getVehicleStatus(vehicle.vin, true);
-        await getChargingData(vehicle.vin, true);
+        await getVehicleStatus(vehicle.vin, true, { background: true });
+        await getChargingData(vehicle.vin, true, { background: true });
         logger.debug(`SAIC scheduler: VIN ${vehicle.vin.slice(0, 6)}... done`);
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);

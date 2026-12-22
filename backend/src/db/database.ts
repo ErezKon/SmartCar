@@ -26,7 +26,11 @@ export async function getDatabase(): Promise<SqlJsDatabase> {
     logger.info(`New SQLite database created at ${dbPath}`);
   }
 
-  db.run('PRAGMA journal_mode = WAL');
+  // Must not be WAL. sql.js reopens the database on every export(), and in WAL
+  // mode each reopen leaks 64 KB of WASM memory. After ~16k saves every query
+  // fails with "disk I/O error" until the process restarts. This also converts
+  // existing files, since WAL mode is stored in the database header.
+  db.run('PRAGMA journal_mode = DELETE');
   db.run('PRAGMA foreign_keys = ON');
 
   return db;

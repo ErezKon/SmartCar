@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { SaicClient } from './client';
-import { SAIC_REGIONS, SAIC_LOGIN_BASIC_AUTH, SAIC_TOKEN_REFRESH_BUFFER_S, SaicRegionConfig } from './config';
-import { SaicAuthError } from './errors';
+import { SAIC_REGIONS, SAIC_LOGIN_BASIC_AUTH, SAIC_TOKEN_REFRESH_BUFFER_S, SAIC_RELOGIN_DELAY_MS, SaicRegionConfig } from './config';
+import { SaicAuthError, SaicSessionPausedError } from './errors';
 import { logger } from '../utils/logger';
 import { getDatabase } from '../db/database';
 import { SaicRepository } from '../db/repositories/saic.repository';
@@ -28,6 +28,13 @@ interface SaicTokenState {
 
 let cachedToken: SaicTokenState | null = null;
 let loginPromise: Promise<SaicTokenState> | null = null;
+/** When SAIC last rejected our token (epoch ms); null once logged in again. */
+let tokenRejectedAt: number | null = null;
+
+export interface SaicAuthOptions {
+  /** Set for unattended polling, which must not take the session back immediately. */
+  background?: boolean;
+}
 
 function sha1Hex(input: string): string {
   return createHash('sha1').update(input, 'utf8').digest('hex');
@@ -153,7 +160,7 @@ export async function login(
  * Get a valid SAIC access token, logging in if necessary.
  * Single-flight lock prevents concurrent logins.
  */
-export async function getSaicToken(): Promise<{ token: string; userId: string; accountId: number; region: SaicRegionConfig }> {
+export async function getSaicToken({ background = false }: SaicAuthOptions = {}): Promise<{ token: string; userId: string; accountId: number; region: SaicRegionConfig }> {
   // Check cached token
   if (cachedToken) {
     const now = Math.floor(Date.now() / 1000);
@@ -175,6 +182,10 @@ export async function getSaicToken(): Promise<{ token: string; userId: string; a
     const state = await loginPromise;
     const regionConfig = SAIC_REGIONS[state.regionCode] || SAIC_REGIONS['il'];
     return { token: state.accessToken, userId: state.userId, accountId: state.accountId, region: regionConfig };
+  }
+
+  if (background && tokenRejectedAt !== null && Date.now() - tokenRejectedAt < SAIC_RELOGIN_DELAY_MS) {
+    throw new SaicSessionPausedError();
   }
 
   loginPromise = (async () => {
@@ -205,6 +216,7 @@ export async function getSaicToken(): Promise<{ token: string; userId: string; a
       };
 
       cachedToken = state;
+      tokenRejectedAt = null;
       return state;
     } finally {
       loginPromise = null;
@@ -217,9 +229,48 @@ export async function getSaicToken(): Promise<{ token: string; userId: string; a
 }
 
 /**
+ * Run a SAIC request with a valid token, recovering if SAIC rejects it.
+ *
+ * SAIC allows one session per account, so opening the iSmart phone app
+ * invalidates our token long before it expires. User-initiated requests log in
+ * again and retry once. Background requests fail, and may only log in again
+ * after SAIC_RELOGIN_DELAY_MS so they don't keep logging the phone app out.
+ */
+export async function withSaicAuth<T>(
+  fn: (auth: { client: SaicClient; token: string; accountId: number }) => Promise<T>,
+  options: SaicAuthOptions = {}
+): Promise<T> {
+  const run = async ({ token, region, accountId }: Awaited<ReturnType<typeof getSaicToken>>) => {
+    try {
+      return await fn({ client: new SaicClient(region), token, accountId });
+    } catch (error) {
+      if (error instanceof SaicAuthError) discardRejectedToken(token);
+      throw error;
+    }
+  };
+
+  const auth = await getSaicToken(options);
+  try {
+    return await run(auth);
+  } catch (error) {
+    if (options.background || !(error instanceof SaicAuthError)) throw error;
+  }
+  return run(await getSaicToken(options));
+}
+
+function discardRejectedToken(token: string): void {
+  // A concurrent request may already have replaced it with a working one
+  if (cachedToken?.accessToken !== token) return;
+  logger.info('SAIC: Session rejected (probably taken over by the iSmart app), discarding token');
+  cachedToken = null;
+  tokenRejectedAt = Date.now();
+}
+
+/**
  * Clear the cached token (e.g., on auth error to force re-login).
  */
 export function clearSaicToken(): void {
   cachedToken = null;
+  tokenRejectedAt = null;
   loginPromise = null;
 }

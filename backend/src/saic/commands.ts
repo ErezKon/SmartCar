@@ -1,5 +1,5 @@
 import { SaicClient, hashVin } from './client';
-import { getSaicToken } from './auth';
+import { withSaicAuth } from './auth';
 import { SaicCommandUnconfirmedError } from './errors';
 import { getDatabase } from '../db/database';
 import { SaicRepository } from '../db/repositories/saic.repository';
@@ -47,13 +47,6 @@ async function withVinLock<T>(vin: string, fn: () => Promise<T>): Promise<T> {
   }
 }
 
-// --- Helper: get authenticated client ---
-
-async function getClient(): Promise<{ client: SaicClient; token: string }> {
-  const { token, region } = await getSaicToken();
-  return { client: new SaicClient(region), token };
-}
-
 // --- Helper: base64-encode a single byte value ---
 
 function encodeParamByte(value: number): string {
@@ -93,13 +86,12 @@ async function executeCommand<T>(
   requestBody?: unknown
 ): Promise<{ status: string; data?: T; durationMs: number }> {
   return withVinLock(vin, async () => {
-    const { client, token } = await getClient();
     const startTime = Date.now();
     const db = await getDatabase();
     const repo = new SaicRepository(db);
 
     try {
-      const data = await fn(client, token);
+      const data = await withSaicAuth(({ client, token }) => fn(client, token));
       const durationMs = Date.now() - startTime;
 
       repo.logCommand(
@@ -781,12 +773,10 @@ export async function setAlarmSwitches(
  * Get unread message count by category.
  */
 export async function getUnreadMessageCount(): Promise<UnreadMessageCountResp> {
-  const { client, token } = await getClient();
-
-  return client.request<UnreadMessageCountResp>({
+  return withSaicAuth(({ client, token }) => client.request<UnreadMessageCountResp>({
     path: '/message/unreadCount',
     token,
-  });
+  }));
 }
 
 // --- Payload construction exports (for testing) ---

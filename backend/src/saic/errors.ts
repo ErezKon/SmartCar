@@ -17,6 +17,14 @@ export class SaicAuthError extends SaicApiError {
   }
 }
 
+/** Background re-login is on hold because another client took over the session. */
+export class SaicSessionPausedError extends SaicAuthError {
+  constructor(message = 'SAIC session was taken over; background re-login is paused') {
+    super(message);
+    this.name = 'SaicSessionPausedError';
+  }
+}
+
 export class SaicVehicleAsleepError extends SaicApiError {
   constructor(message = 'Vehicle is asleep and did not respond within the timeout') {
     super(message, 504, undefined);

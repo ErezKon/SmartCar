@@ -86,6 +86,15 @@ describe('SAIC Normalize', () => {
       expect(odometer!.value).toBe(6874);
     });
 
+    it('should report an odometer above 9999 km', () => {
+      const saturated: VehicleStatusResp = {
+        ...sampleStatus,
+        basicVehicleStatus: { ...sampleStatus.basicVehicleStatus, mileage: 65535 },
+      };
+      const signals = normalizeVehicleStatus(saturated, undefined, { chrgMgmtData: {} as any, rvsChargeStatus: { mileage: 101780 } });
+      expect(signals.find(s => s.code === 'odometer-traveleddistance')?.value).toBe(10178);
+    });
+
     it('should skip negative sentinel mileage', () => {
       const sentinel: VehicleStatusResp = {
         ...sampleStatus,

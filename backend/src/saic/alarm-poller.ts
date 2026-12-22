@@ -2,6 +2,7 @@ import { getMessages } from './vehicles';
 import { startChargingSession, stopChargingSession, getActiveChargingSession } from './charging-sessions';
 import { getDatabase } from '../db/database';
 import { SaicRepository } from '../db/repositories/saic.repository';
+import { SaicSessionPausedError } from './errors';
 import { logger } from '../utils/logger';
 import type { MessageEntity } from './types';
 
@@ -122,7 +123,7 @@ async function pollAlarms(): Promise<void> {
       return;
     }
 
-    const messages = await getMessages('ALARM', 1, 20);
+    const messages = await getMessages('ALARM', 1, 20, { background: true });
     const newCount = messages.filter(m => !lastProcessedMessageId || String(m.messageId) > lastProcessedMessageId).length;
     if (messages.length > 0) {
       await processAlarmMessages(messages);
@@ -131,7 +132,7 @@ async function pollAlarms(): Promise<void> {
   } catch (err) {
     const errMsg = err instanceof Error ? err.message : String(err);
     // Don't log auth errors as warnings since the account might not be set up yet
-    if (errMsg.includes('No SAIC account configured')) {
+    if (err instanceof SaicSessionPausedError || errMsg.includes('No SAIC account configured')) {
       logger.debug(`Alarm poller: ${errMsg}`);
     } else {
       logger.warn(`Alarm poller: poll failed: ${errMsg}`);

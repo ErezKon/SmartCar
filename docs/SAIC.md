@@ -141,6 +141,8 @@ Cached reads (without `?refresh=true`) are not rate-limited.
 
 Logging in via the API creates a new session and **may invalidate your iSmart phone app session** (and vice versa). This is expected behavior from the SAIC backend. If you notice the phone app logged out, simply re-open it.
 
+When the phone app takes over the session, the backend recovers without a restart: opening or refreshing the dashboard logs in again immediately, while background polling waits 15 minutes so it does not keep logging the phone app out.
+
 ### TLS Certificate
 
 The SAIC gateway uses a certificate chain that includes a CA not in the default Node.js trust store. For development, set `NODE_TLS_REJECT_UNAUTHORIZED=0`. For production, bundle the CA certificate.

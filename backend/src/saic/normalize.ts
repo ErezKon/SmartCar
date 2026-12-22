@@ -79,16 +79,15 @@ export function normalizeVehicleStatus(
     chargingData?.rvsChargeStatus?.mileage,
   );
   if (rawMileage !== undefined) {
-    const odometerKm = +(rawMileage * 0.1).toFixed(1);
-    if (isValidRange(odometerKm)) {
-      signals.push({
-        code: 'odometer-traveleddistance',
-        value: odometerKm,
-        unit: 'km',
-        dataAge: ts,
-        source: 'saic',
-      });
-    }
+    // resolveRawMileage already rejects invalid values. Don't apply isValidRange
+    // here: its 9999 km cap is for driving range, not the odometer.
+    signals.push({
+      code: 'odometer-traveleddistance',
+      value: +(rawMileage * 0.1).toFixed(1),
+      unit: 'km',
+      dataAge: ts,
+      source: 'saic',
+    });
   }
 
   // Electric range (raw * 0.1 = km)

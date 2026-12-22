@@ -206,6 +206,9 @@ export class SaicDashboardComponent implements OnInit, OnDestroy {
           });
           this.loading = false;
           this.refreshing = false;
+          if (res.chargingDataStale) {
+            this.snackBar.open('Battery, charging and odometer data could not be refreshed. Showing last known values.', 'OK', { duration: 5000 });
+          }
           this.checkActiveChargingSession();
         },
         error: err => {

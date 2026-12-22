@@ -1,5 +1,5 @@
-import { SaicClient, hashVin } from './client';
-import { getSaicToken } from './auth';
+import { hashVin } from './client';
+import { withSaicAuth, type SaicAuthOptions } from './auth';
 import { getDatabase } from '../db/database';
 import { SaicRepository } from '../db/repositories/saic.repository';
 import { logger } from '../utils/logger';
@@ -11,23 +11,13 @@ import type {
 } from './types';
 
 /**
- * Get an authenticated SaicClient instance.
- */
-async function getClient(): Promise<{ client: SaicClient; token: string; accountId: number }> {
-  const { token, region, accountId } = await getSaicToken();
-  return { client: new SaicClient(region), token, accountId };
-}
-
-/**
  * List vehicles from the SAIC API and cache them locally.
  */
 export async function listVehicles(): Promise<VinInfo[]> {
-  const { client, token, accountId } = await getClient();
-
-  const data = await client.request<VehicleListResp>({
-    path: '/vehicle/list',
-    token,
-  });
+  const { data, accountId } = await withSaicAuth(async ({ client, token, accountId }) => ({
+    data: await client.request<VehicleListResp>({ path: '/vehicle/list', token }),
+    accountId,
+  }));
 
   const vinList = data.vinList || [];
 
@@ -51,7 +41,7 @@ export async function listVehicles(): Promise<VinInfo[]> {
  * Get vehicle status (async polling endpoint).
  * If refresh=true, sends a live wake-up request; otherwise returns cached snapshot.
  */
-export async function getVehicleStatus(vin: string, refresh = false): Promise<VehicleStatusResp | null> {
+export async function getVehicleStatus(vin: string, refresh = false, auth: SaicAuthOptions = {}): Promise<VehicleStatusResp | null> {
   const db = await getDatabase();
   const repo = new SaicRepository(db);
 
@@ -64,14 +54,13 @@ export async function getVehicleStatus(vin: string, refresh = false): Promise<Ve
   }
 
   // Live fetch with event-id polling
-  const { client, token } = await getClient();
   const vinHash = hashVin(vin);
 
-  const data = await client.request<VehicleStatusResp>({
+  const data = await withSaicAuth(({ client, token }) => client.request<VehicleStatusResp>({
     path: `/vehicle/status?vin=${vinHash}&vehStatusReqType=2`,
     token,
     useEventPolling: true,
-  });
+  }), auth);
 
   // Validate and persist snapshots — only store if the response contains actual vehicle data
   if (data?.basicVehicleStatus) {
@@ -83,31 +72,42 @@ export async function getVehicleStatus(vin: string, refresh = false): Promise<Ve
   return data;
 }
 
+function readCachedChargingData(repo: SaicRepository, vin: string): ChrgMgmtDataResp | null {
+  const snapshot = repo.getLatestSnapshots(vin).find(s => s.field === 'saic-charging-data');
+  if (!snapshot?.value) return null;
+  try {
+    return JSON.parse(snapshot.value);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Last successfully fetched charging data, or null. Never contacts the vehicle.
+ */
+export async function getCachedChargingData(vin: string): Promise<ChrgMgmtDataResp | null> {
+  return readCachedChargingData(new SaicRepository(await getDatabase()), vin);
+}
+
 /**
  * Get charging management data (async polling endpoint).
  */
-export async function getChargingData(vin: string, refresh = false): Promise<ChrgMgmtDataResp | null> {
+export async function getChargingData(vin: string, refresh = false, auth: SaicAuthOptions = {}): Promise<ChrgMgmtDataResp | null> {
   const db = await getDatabase();
   const repo = new SaicRepository(db);
 
   if (!refresh) {
-    const snapshots = repo.getLatestSnapshots(vin);
-    const chargingSnapshot = snapshots.find(s => s.field === 'saic-charging-data');
-    if (chargingSnapshot?.value) {
-      try {
-        return JSON.parse(chargingSnapshot.value);
-      } catch { /* fall through to live fetch */ }
-    }
+    const cached = readCachedChargingData(repo, vin);
+    if (cached) return cached;
   }
 
-  const { client, token } = await getClient();
   const vinHash = hashVin(vin);
 
-  const data = await client.request<ChrgMgmtDataResp>({
+  const data = await withSaicAuth(({ client, token }) => client.request<ChrgMgmtDataResp>({
     path: `/vehicle/charging/mgmtData?vin=${vinHash}`,
     token,
     useEventPolling: true,
-  });
+  }), auth);
 
   // Validate and persist charging data — only store if the response contains actual charging data
   if (data?.chrgMgmtData) {
@@ -126,14 +126,13 @@ export async function getChargingData(vin: string, refresh = false): Promise<Chr
 export async function getMessages(
   messageGroup: 'ALARM' | 'COMMAND' | 'NEWS' = 'ALARM',
   pageNum = 1,
-  pageSize = 20
+  pageSize = 20,
+  auth: SaicAuthOptions = {}
 ): Promise<MessageEntity[]> {
-  const { client, token } = await getClient();
-
-  const data = await client.request<MessageListResp>({
+  const data = await withSaicAuth(({ client, token }) => client.request<MessageListResp>({
     path: `/message/list?pageNum=${pageNum}&pageSize=${pageSize}&messageGroup=${messageGroup}`,
     token,
-  });
+  }), auth);
 
   const messages = data.messages || [];
 

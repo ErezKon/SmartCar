@@ -48,10 +48,10 @@ export class SaicApiService {
     return this.http.get<{ data: SaicChrgMgmtDataResp | null; cached: boolean }>(`/api/saic/vehicles/${vin}/charging`, { params });
   }
 
-  getSignals(vin: string, refresh = false): Observable<{ data: SaicNormalizedSignal[]; count: number; cached: boolean }> {
+  getSignals(vin: string, refresh = false): Observable<{ data: SaicNormalizedSignal[]; count: number; cached: boolean; chargingDataStale: boolean }> {
     let params = new HttpParams();
     if (refresh) params = params.set('refresh', 'true');
-    return this.http.get<{ data: SaicNormalizedSignal[]; count: number; cached: boolean }>(`/api/saic/vehicles/${vin}/signals`, { params });
+    return this.http.get<{ data: SaicNormalizedSignal[]; count: number; cached: boolean; chargingDataStale: boolean }>(`/api/saic/vehicles/${vin}/signals`, { params });
   }
 
   getHistory(vin: string, field?: string, limit?: number): Observable<{ data: SaicStateSnapshot[] }> {
